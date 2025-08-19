@@ -163,25 +163,30 @@ async fn main() {
                                 "get" => {
                                     let key = parsed_command.args.first().unwrap();
 
-                                    let response = match db_clone.lock().await.get(key) {
-                                        Some(value) => {
-                                            let now = SystemTime::now();
-                                            let now =
-                                                now.duration_since(UNIX_EPOCH).unwrap().as_millis();
-                                            if value.expires_at.is_some()
-                                                && value.expires_at.unwrap() < now
-                                            {
-                                                db_clone.lock().await.remove(key);
-                                                format!("$-1\r\n")
-                                            } else {
-                                                format!(
-                                                    "${}\r\n{}\r\n",
-                                                    value.value.len(),
-                                                    value.value
-                                                )
+                                    let response = {
+                                        let mut db = db_clone.lock().await;
+                                        match db.get(key) {
+                                            Some(value) => {
+                                                let now = SystemTime::now();
+                                                let now = now
+                                                    .duration_since(UNIX_EPOCH)
+                                                    .unwrap()
+                                                    .as_millis();
+                                                if value.expires_at.is_some()
+                                                    && value.expires_at.unwrap() < now
+                                                {
+                                                    db.remove(key);
+                                                    format!("$-1\r\n")
+                                                } else {
+                                                    format!(
+                                                        "${}\r\n{}\r\n",
+                                                        value.value.len(),
+                                                        value.value
+                                                    )
+                                                }
                                             }
+                                            None => format!("$-1\r\n"),
                                         }
-                                        None => format!("$-1\r\n"),
                                     };
 
                                     println!("key: {key}: value {response}");
@@ -190,9 +195,9 @@ async fn main() {
                                 }
                                 _ => {}
                             }
-
-                            buf = [0; 256];
                         }
+
+                        buf = [0; 256];
                     }
                 });
             }
