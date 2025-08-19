@@ -1,6 +1,10 @@
 #![allow(unused_imports)]
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
 
 #[derive(Debug)]
 struct ParsedCommand {
@@ -41,12 +45,14 @@ fn parse_command(command: &[u8]) -> ParsedCommand {
 #[tokio::main]
 async fn main() {
     let listener = TcpListener::bind("127.0.0.1:6379").unwrap();
+    let db = Arc::new(Mutex::new(HashMap::new()));
 
     for stream in listener.incoming() {
         match stream {
             Ok(mut _stream) => {
                 println!("accepted new connection");
 
+                let db_clone = db.clone();
                 tokio::spawn(async move {
                     let mut buf: [u8; 256] = [0; 256];
 
@@ -61,6 +67,25 @@ async fn main() {
                             "echo" => {
                                 let arg = parsed_command.args.first().unwrap();
                                 let response = format!("+{}\r\n", arg);
+                                _stream.write_all(response.as_bytes()).unwrap();
+                            }
+                            "set" => {
+                                let key = parsed_command.args.first().unwrap();
+                                let value = parsed_command.args.last().unwrap();
+
+                                db_clone.lock().await.insert(key.clone(), value.clone());
+
+                                let response = format!("+OK\r\n");
+                                _stream.write_all(response.as_bytes()).unwrap();
+                            }
+                            "get" => {
+                                let key = parsed_command.args.first().unwrap();
+
+                                let response = match db_clone.lock().await.get(key) {
+                                    Some(value) => format!("+{}\r\n", value),
+                                    None => format!("$-1\r\n"),
+                                };
+
                                 _stream.write_all(response.as_bytes()).unwrap();
                             }
                             _ => {}
