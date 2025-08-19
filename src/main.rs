@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::sync::Mutex;
 
@@ -42,6 +43,12 @@ fn parse_command(command: &[u8]) -> ParsedCommand {
     ParsedCommand { command, args }
 }
 
+#[derive(Debug)]
+struct DatabaseItem {
+    value: String,
+    expires_at: Option<u128>,
+}
+
 #[tokio::main]
 async fn main() {
     let listener = TcpListener::bind("127.0.0.1:6379").unwrap();
@@ -70,10 +77,28 @@ async fn main() {
                                 _stream.write_all(response.as_bytes()).unwrap();
                             }
                             "set" => {
-                                let key = parsed_command.args.first().unwrap();
-                                let value = parsed_command.args.last().unwrap();
+                                let key = parsed_command.args.iter().nth(0).unwrap();
+                                let value = parsed_command.args.iter().nth(1).unwrap();
 
-                                db_clone.lock().await.insert(key.clone(), value.clone());
+                                let expires_at = match parsed_command.args.iter().nth(2) {
+                                    Some(expires_at) => {
+                                        let now = SystemTime::now();
+                                        let expires_at =
+                                            now.duration_since(UNIX_EPOCH).unwrap().as_millis()
+                                                + expires_at.parse::<u128>().unwrap();
+
+                                        Some(expires_at)
+                                    }
+                                    None => None,
+                                };
+
+                                db_clone.lock().await.insert(
+                                    key.clone(),
+                                    DatabaseItem {
+                                        value: value.clone(),
+                                        expires_at,
+                                    },
+                                );
 
                                 let response = format!("+OK\r\n");
                                 _stream.write_all(response.as_bytes()).unwrap();
@@ -82,7 +107,19 @@ async fn main() {
                                 let key = parsed_command.args.first().unwrap();
 
                                 let response = match db_clone.lock().await.get(key) {
-                                    Some(value) => format!("+{}\r\n", value),
+                                    Some(value) => {
+                                        let now = SystemTime::now();
+                                        let now =
+                                            now.duration_since(UNIX_EPOCH).unwrap().as_millis();
+                                        if value.expires_at.is_some()
+                                            && value.expires_at.unwrap() < now
+                                        {
+                                            db_clone.lock().await.remove(key);
+                                            format!("$-1\r\n")
+                                        } else {
+                                            format!("+{}\r\n", value.value)
+                                        }
+                                    }
                                     None => format!("$-1\r\n"),
                                 };
 
