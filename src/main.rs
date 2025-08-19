@@ -9,12 +9,14 @@ fn main() {
         match stream {
             Ok(mut _stream) => {
                 println!("accepted new connection");
-                let mut buf: [u8; 256] = [0; 256];
 
-                while let Ok(_) = _stream.read(&mut buf) {
-                    println!("bytes content {:#?}", buf);
-                    _stream.write_all(b"+PONG\r\n").unwrap();
-                }
+                tokio::spawn(async move {
+                    let mut buf: [u8; 256] = [0; 256];
+
+                    while let Ok(_) = _stream.read(&mut buf) {
+                        _stream.write_all(b"+PONG\r\n").unwrap();
+                    }
+                });
             }
             Err(e) => {
                 println!("error: {}", e);
