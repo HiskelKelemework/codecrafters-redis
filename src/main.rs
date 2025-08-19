@@ -26,7 +26,9 @@ fn parse_command(command: &[u8]) -> ParsedCommand {
     let parts = command_with_args.split_whitespace();
 
     for (i, part) in parts.enumerate() {
-        if i == 1 {
+        if i == 0 || i == 1 {
+            continue;
+        } else if i == 2 {
             command = part.to_string();
         } else if i % 2 == 0 {
             args.push(part.to_string());
