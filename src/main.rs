@@ -18,9 +18,19 @@ fn parse_command(command: &[u8]) -> ParsedCommand {
     // the args are the remaining arguments
     // the length is the length of the command and args
     // the command and args are encoded in utf-8
-    let mut split_command = command_with_args.split_whitespace();
-    let command = split_command.next().unwrap().to_string();
-    let args = split_command.skip(1).map(|s| s.to_string()).collect();
+    // collect the even numbered elements as the command
+    let mut command = String::new();
+    let mut args = Vec::new();
+
+    let parts = command_with_args.split_whitespace();
+
+    for (i, part) in parts.enumerate() {
+        if i == 1 {
+            command = part.to_string();
+        } else if i % 2 == 0 {
+            args.push(part.to_string());
+        }
+    }
 
     ParsedCommand { command, args }
 }
