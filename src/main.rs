@@ -53,7 +53,7 @@ async fn main() {
                     while let Ok(_) = _stream.read(&mut buf) {
                         let parsed_command = parse_command(&buf);
                         println!("parsed command: {:?}", parsed_command);
-                        _stream.write_all(b"+PONG\r\n").unwrap();
+
                         match parsed_command.command.to_lowercase().as_str() {
                             "ping" => {
                                 _stream.write_all(b"+PONG\r\n").unwrap();
