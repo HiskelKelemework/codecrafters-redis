@@ -113,91 +113,108 @@ async fn main() {
                 tokio::spawn(async move {
                     let mut buf: [u8; 256] = [0; 256];
 
-                    while let Ok(_) = _stream.read(&mut buf) {
-                        if let Some(parsed_command) = parse_command(&buf) {
-                            println!("parsed command: {:?}", parsed_command);
+                    loop {
+                        // Clear buffer before reading
+                        buf.fill(0);
 
-                            match parsed_command.command.to_lowercase().as_str() {
-                                "ping" => {
-                                    _stream.write_all(b"+PONG\r\n").unwrap();
-                                }
-                                "echo" => {
-                                    let arg = parsed_command.args.first().unwrap();
-                                    let response = format!("${}\r\n{}\r\n", arg.len(), arg);
-                                    _stream.write_all(response.as_bytes()).unwrap();
-                                }
-                                "set" => {
-                                    let mut args_iter = parsed_command.args.iter();
-                                    let key = args_iter.next().unwrap();
-                                    let value = args_iter.next().unwrap();
+                        match _stream.read(&mut buf) {
+                            Ok(0) => {
+                                // Connection closed
+                                println!("Connection closed");
+                                break;
+                            }
+                            Ok(bytes_read) => {
+                                println!("Read {} bytes", bytes_read);
+                                if let Some(parsed_command) = parse_command(&buf[..bytes_read]) {
+                                    println!("parsed command: {:?}", parsed_command);
 
-                                    let has_expiration = match args_iter.next() {
-                                        Some(arg) => arg.to_lowercase() == "px",
-                                        _ => false,
-                                    };
-
-                                    let expires_at = match has_expiration {
-                                        true => {
-                                            let expires_at = args_iter.next().unwrap();
-                                            let now = SystemTime::now();
-                                            let expires_at =
-                                                now.duration_since(UNIX_EPOCH).unwrap().as_millis()
-                                                    + expires_at.parse::<u128>().unwrap();
-
-                                            Some(expires_at)
+                                    match parsed_command.command.to_lowercase().as_str() {
+                                        "ping" => {
+                                            _stream.write_all(b"+PONG\r\n").unwrap();
                                         }
-                                        false => None,
-                                    };
+                                        "echo" => {
+                                            let arg = parsed_command.args.first().unwrap();
+                                            let response = format!("${}\r\n{}\r\n", arg.len(), arg);
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
+                                        "set" => {
+                                            let mut args_iter = parsed_command.args.iter();
+                                            let key = args_iter.next().unwrap();
+                                            let value = args_iter.next().unwrap();
 
-                                    db_clone.lock().await.insert(
-                                        key.clone(),
-                                        DatabaseItem {
-                                            value: value.clone(),
-                                            expires_at,
-                                        },
-                                    );
+                                            let has_expiration = match args_iter.next() {
+                                                Some(arg) => arg.to_lowercase() == "px",
+                                                _ => false,
+                                            };
 
-                                    let response = format!("+OK\r\n");
-                                    _stream.write_all(response.as_bytes()).unwrap();
-                                }
-                                "get" => {
-                                    let key = parsed_command.args.first().unwrap();
+                                            let expires_at = match has_expiration {
+                                                true => {
+                                                    let expires_at = args_iter.next().unwrap();
+                                                    let now = SystemTime::now();
+                                                    let expires_at = now
+                                                        .duration_since(UNIX_EPOCH)
+                                                        .unwrap()
+                                                        .as_millis()
+                                                        + expires_at.parse::<u128>().unwrap();
 
-                                    let response = {
-                                        let mut db = db_clone.lock().await;
-                                        match db.get(key) {
-                                            Some(value) => {
-                                                let now = SystemTime::now();
-                                                let now = now
-                                                    .duration_since(UNIX_EPOCH)
-                                                    .unwrap()
-                                                    .as_millis();
-                                                if value.expires_at.is_some()
-                                                    && value.expires_at.unwrap() < now
-                                                {
-                                                    db.remove(key);
-                                                    format!("$-1\r\n")
-                                                } else {
-                                                    format!(
-                                                        "${}\r\n{}\r\n",
-                                                        value.value.len(),
-                                                        value.value
-                                                    )
+                                                    Some(expires_at)
                                                 }
-                                            }
-                                            None => format!("$-1\r\n"),
+                                                false => None,
+                                            };
+
+                                            db_clone.lock().await.insert(
+                                                key.clone(),
+                                                DatabaseItem {
+                                                    value: value.clone(),
+                                                    expires_at,
+                                                },
+                                            );
+
+                                            let response = format!("+OK\r\n");
+                                            _stream.write_all(response.as_bytes()).unwrap();
                                         }
-                                    };
+                                        "get" => {
+                                            let key = parsed_command.args.first().unwrap();
 
-                                    println!("key: {key}: value {response}");
+                                            let response = {
+                                                let mut db = db_clone.lock().await;
+                                                match db.get(key) {
+                                                    Some(value) => {
+                                                        let now = SystemTime::now();
+                                                        let now = now
+                                                            .duration_since(UNIX_EPOCH)
+                                                            .unwrap()
+                                                            .as_millis();
+                                                        if value.expires_at.is_some()
+                                                            && value.expires_at.unwrap() < now
+                                                        {
+                                                            db.remove(key);
+                                                            format!("$-1\r\n")
+                                                        } else {
+                                                            format!(
+                                                                "${}\r\n{}\r\n",
+                                                                value.value.len(),
+                                                                value.value
+                                                            )
+                                                        }
+                                                    }
+                                                    None => format!("$-1\r\n"),
+                                                }
+                                            };
 
-                                    _stream.write_all(response.as_bytes()).unwrap();
+                                            println!("key: {key}: value {response}");
+
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
+                                        _ => {}
+                                    }
                                 }
-                                _ => {}
+                            }
+                            Err(e) => {
+                                println!("Read error: {}", e);
+                                break;
                             }
                         }
-
-                        buf = [0; 256];
                     }
                 });
             }
