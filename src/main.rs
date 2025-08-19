@@ -130,6 +130,8 @@ async fn main() {
                                     None => format!("$-1\r\n"),
                                 };
 
+                                println!("key: {key}: value {response}");
+
                                 _stream.write_all(response.as_bytes()).unwrap();
                             }
                             _ => {}
