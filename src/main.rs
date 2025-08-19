@@ -77,11 +77,18 @@ async fn main() {
                                 _stream.write_all(response.as_bytes()).unwrap();
                             }
                             "set" => {
-                                let key = parsed_command.args.iter().nth(0).unwrap();
-                                let value = parsed_command.args.iter().nth(1).unwrap();
+                                let mut args_iter = parsed_command.args.iter();
+                                let key = args_iter.next().unwrap();
+                                let value = args_iter.next().unwrap();
 
-                                let expires_at = match parsed_command.args.iter().nth(2) {
-                                    Some(expires_at) => {
+                                let has_expiration = match args_iter.next() {
+                                    Some(arg) => arg.to_lowercase() == "px",
+                                    _ => false,
+                                };
+
+                                let expires_at = match has_expiration {
+                                    true => {
+                                        let expires_at = args_iter.next().unwrap();
                                         let now = SystemTime::now();
                                         let expires_at =
                                             now.duration_since(UNIX_EPOCH).unwrap().as_millis()
@@ -89,7 +96,7 @@ async fn main() {
 
                                         Some(expires_at)
                                     }
-                                    None => None,
+                                    false => None,
                                 };
 
                                 db_clone.lock().await.insert(
