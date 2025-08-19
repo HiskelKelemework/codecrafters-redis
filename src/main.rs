@@ -10,6 +10,7 @@ struct ParsedCommand {
 
 fn parse_command(command: &[u8]) -> ParsedCommand {
     let command_with_args = String::from_utf8(command.to_vec()).unwrap();
+    println!("command_with_args: {}", command_with_args);
     // the redis command is encoded in resp bulk string format
     // $<length>\r\n<command>\r\n
     // $<length>\r\n<arg1>\r\n$<length>\r\n<arg2>\r\n...
