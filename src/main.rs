@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 use std::collections::HashMap;
+use std::fmt::format;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -93,9 +94,15 @@ fn parse_command(buffer: &[u8]) -> Option<ParsedCommand> {
     Some(ParsedCommand { command, args })
 }
 
+#[derive(Debug, Clone)]
+enum StoredValue {
+    String(String),
+    StringList(Vec<String>),
+}
+
 #[derive(Debug)]
 struct DatabaseItem {
-    value: String,
+    value: StoredValue,
     expires_at: Option<u128>,
 }
 
@@ -165,7 +172,7 @@ async fn main() {
                                             db_clone.lock().await.insert(
                                                 key.clone(),
                                                 DatabaseItem {
-                                                    value: value.clone(),
+                                                    value: StoredValue::String(value.clone()),
                                                     expires_at,
                                                 },
                                             );
@@ -191,11 +198,18 @@ async fn main() {
                                                             db.remove(key);
                                                             format!("$-1\r\n")
                                                         } else {
-                                                            format!(
-                                                                "${}\r\n{}\r\n",
-                                                                value.value.len(),
-                                                                value.value
-                                                            )
+                                                            match &value.value {
+                                                                StoredValue::String(value) => {
+                                                                    format!(
+                                                                        "${}\r\n{}\r\n",
+                                                                        value.len(),
+                                                                        value
+                                                                    )
+                                                                }
+                                                                StoredValue::StringList(_) => {
+                                                                    todo!()
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                     None => format!("$-1\r\n"),
@@ -203,6 +217,39 @@ async fn main() {
                                             };
 
                                             println!("key: {key}: value {response}");
+
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
+                                        "rpush" => {
+                                            let mut args_iter = parsed_command.args.iter();
+                                            let key = args_iter.next().unwrap();
+                                            let value = args_iter.next().unwrap();
+
+                                            let response = {
+                                                let mut db = db_clone.lock().await;
+                                                if db.get(key).is_none() {
+                                                    db.insert(
+                                                        key.clone(),
+                                                        DatabaseItem {
+                                                            value: StoredValue::StringList(
+                                                                Vec::new(),
+                                                            ),
+                                                            expires_at: None,
+                                                        },
+                                                    );
+                                                }
+
+                                                let db_item = db.get_mut(key).unwrap();
+                                                let mut list_len = 0;
+                                                if let StoredValue::StringList(list) =
+                                                    &mut db_item.value
+                                                {
+                                                    list.push(value.clone());
+                                                    list_len = list.len();
+                                                }
+
+                                                format!(":{}\r\n", list_len)
+                                            };
 
                                             _stream.write_all(response.as_bytes()).unwrap();
                                         }
