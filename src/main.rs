@@ -261,11 +261,13 @@ async fn main() {
                                             let mut args_iter = parsed_command.args.iter();
                                             let key = args_iter.next().unwrap();
 
-                                            let start_index: usize =
+                                            let mut start_index: i64 =
                                                 args_iter.next().unwrap().parse().unwrap();
 
-                                            let stop_index: usize =
+                                            let mut stop_index: i64 =
                                                 args_iter.next().unwrap().parse().unwrap();
+
+                                            stop_index += 1; // adding 1 so it's inclusive of the end index as well
 
                                             let response = {
                                                 let db = db_clone.lock().await;
@@ -275,19 +277,39 @@ async fn main() {
                                                     None => format!("*0\r\n"),
                                                     Some(db_item) => match &db_item.value {
                                                         StoredValue::StringList(string_list) => {
-                                                            if start_index >= string_list.len() {
+                                                            let string_list_len =
+                                                                string_list.len() as i64;
+
+                                                            if start_index < 0 {
+                                                                start_index =
+                                                                    string_list_len + start_index;
+
+                                                                if start_index < 0 {
+                                                                    start_index = 0;
+                                                                }
+                                                            }
+
+                                                            if stop_index < 0 {
+                                                                stop_index =
+                                                                    string_list_len + stop_index;
+
+                                                                if stop_index < 0 {
+                                                                    stop_index = 0;
+                                                                }
+                                                            }
+
+                                                            if start_index >= string_list_len {
                                                                 format!("*0\r\n")
                                                             } else if start_index > stop_index {
                                                                 format!("*0\r\n")
                                                             } else {
-                                                                let mut actual_stop =
-                                                                    stop_index + 1; // adding 1 so it's inclusive of the end index as well
-                                                                if stop_index >= string_list.len() {
-                                                                    actual_stop = string_list.len();
+                                                                if stop_index >= string_list_len {
+                                                                    stop_index = string_list_len;
                                                                 }
 
                                                                 let elements = &string_list
-                                                                    [start_index..actual_stop];
+                                                                    [start_index as usize
+                                                                        ..stop_index as usize];
 
                                                                 let mut concatenated =
                                                                     String::new();
