@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::usize;
 
 use tokio::sync::Mutex;
 
@@ -252,6 +253,64 @@ async fn main() {
                                                 }
 
                                                 format!(":{}\r\n", list_len)
+                                            };
+
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
+                                        "lrange" => {
+                                            let mut args_iter = parsed_command.args.iter();
+                                            let key = args_iter.next().unwrap();
+
+                                            let start_index: usize =
+                                                args_iter.next().unwrap().parse().unwrap();
+
+                                            let stop_index: usize =
+                                                args_iter.next().unwrap().parse().unwrap();
+
+                                            let response = {
+                                                let db = db_clone.lock().await;
+                                                let db_item = db.get(key);
+
+                                                match db_item {
+                                                    None => format!("*0\r\n"),
+                                                    Some(db_item) => match &db_item.value {
+                                                        StoredValue::StringList(string_list) => {
+                                                            if start_index >= string_list.len() {
+                                                                format!("*0\r\n")
+                                                            } else if start_index > stop_index {
+                                                                format!("*0\r\n")
+                                                            } else {
+                                                                let mut actual_stop = stop_index;
+                                                                if stop_index >= string_list.len() {
+                                                                    actual_stop = string_list.len();
+                                                                }
+
+                                                                let elements = &string_list
+                                                                    [start_index..actual_stop];
+
+                                                                let mut concatenated =
+                                                                    String::new();
+                                                                for ele in elements {
+                                                                    concatenated.push_str(
+                                                                        format!(
+                                                                            "${}\r\n{}\r\n",
+                                                                            ele.len(),
+                                                                            ele
+                                                                        )
+                                                                        .as_str(),
+                                                                    );
+                                                                }
+
+                                                                format!(
+                                                                    "*{}\r\n{}",
+                                                                    elements.len(),
+                                                                    concatenated
+                                                                )
+                                                            }
+                                                        }
+                                                        _ => format!("*0\r\n"),
+                                                    },
+                                                }
                                             };
 
                                             _stream.write_all(response.as_bytes()).unwrap();
