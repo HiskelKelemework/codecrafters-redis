@@ -136,7 +136,8 @@ async fn main() {
                                 if let Some(parsed_command) = parse_command(&buf[..bytes_read]) {
                                     println!("parsed command: {:?}", parsed_command);
 
-                                    match parsed_command.command.to_lowercase().as_str() {
+                                    let command = parsed_command.command.to_lowercase();
+                                    match command.as_str() {
                                         "ping" => {
                                             _stream.write_all(b"+PONG\r\n").unwrap();
                                         }
@@ -246,7 +247,7 @@ async fn main() {
                                                     &mut db_item.value
                                                 {
                                                     while let Some(value) = args_iter.next() {
-                                                        if parsed_command.command == "rpush" {
+                                                        if command == "rpush" {
                                                             list.push(value.clone());
                                                         } else {
                                                             list.insert(0, value.clone());
