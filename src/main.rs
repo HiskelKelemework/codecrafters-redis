@@ -346,6 +346,25 @@ async fn main() {
 
                                             _stream.write_all(response.as_bytes()).unwrap();
                                         }
+                                        "llen" => {
+                                            let key = parsed_command.args.first().unwrap();
+
+                                            let response = {
+                                                let db = db_clone.lock().await;
+                                                let db_item = db.get(key);
+                                                match db_item {
+                                                    None => format!(":0\r\n"),
+                                                    Some(db_item) => match &db_item.value {
+                                                        StoredValue::StringList(list) => {
+                                                            format!(":{}\r\n", list.len())
+                                                        }
+                                                        _ => format!(":0\r\n"),
+                                                    },
+                                                }
+                                            };
+
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
                                         _ => {}
                                     }
                                 }
