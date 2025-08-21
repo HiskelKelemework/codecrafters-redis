@@ -365,6 +365,30 @@ async fn main() {
 
                                             _stream.write_all(response.as_bytes()).unwrap();
                                         }
+                                        "lpop" => {
+                                            let key = parsed_command.args.first().unwrap();
+
+                                            let response = {
+                                                let mut db = db_clone.lock().await;
+                                                let db_item = db.get_mut(key);
+                                                match db_item {
+                                                    None => format!("$-1\r\n"),
+                                                    Some(db_item) => match &mut db_item.value {
+                                                        StoredValue::StringList(list) => {
+                                                            let removed_value = list.remove(0);
+                                                            format!(
+                                                                "${}\r\n{}\r\n",
+                                                                removed_value.len(),
+                                                                removed_value
+                                                            )
+                                                        }
+                                                        _ => format!("$-1\r\n"),
+                                                    },
+                                                }
+                                            };
+
+                                            _stream.write_all(response.as_bytes()).unwrap();
+                                        }
                                         _ => {}
                                     }
                                 }
