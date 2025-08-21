@@ -286,7 +286,7 @@ async fn main() {
                                                                 }
 
                                                                 let elements = &string_list
-                                                                    [start_index..=actual_stop];
+                                                                    [start_index..actual_stop];
 
                                                                 let mut concatenated =
                                                                     String::new();
