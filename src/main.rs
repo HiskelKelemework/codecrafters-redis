@@ -267,8 +267,6 @@ async fn main() {
                                             let mut stop_index: i64 =
                                                 args_iter.next().unwrap().parse().unwrap();
 
-                                            stop_index += 1; // adding 1 so it's inclusive of the end index as well
-
                                             let response = {
                                                 let db = db_clone.lock().await;
                                                 let db_item = db.get(key);
@@ -303,7 +301,12 @@ async fn main() {
                                                             } else if start_index > stop_index {
                                                                 format!("*0\r\n")
                                                             } else {
-                                                                if stop_index >= string_list_len {
+                                                                // include the end endex
+                                                                if stop_index < string_list_len {
+                                                                    stop_index += 1;
+                                                                } else if stop_index
+                                                                    >= string_list_len
+                                                                {
                                                                     stop_index = string_list_len;
                                                                 }
 
