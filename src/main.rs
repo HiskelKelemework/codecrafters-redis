@@ -371,7 +371,10 @@ async fn main() {
                                             let count = match args_iter.next() {
                                                 None => 1,
                                                 Some(arg) => match arg.parse::<usize>() {
-                                                    Ok(count) => count,
+                                                    Ok(count) => match count {
+                                                        0 => 1,
+                                                        _ => count,
+                                                    },
                                                     Err(_) => 1,
                                                 },
                                             };
