@@ -280,7 +280,8 @@ async fn main() {
                                                             } else if start_index > stop_index {
                                                                 format!("*0\r\n")
                                                             } else {
-                                                                let mut actual_stop = stop_index;
+                                                                let mut actual_stop =
+                                                                    stop_index + 1; // adding 1 so it's inclusive of the end index as well
                                                                 if stop_index >= string_list.len() {
                                                                     actual_stop = string_list.len();
                                                                 }
