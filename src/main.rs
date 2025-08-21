@@ -221,7 +221,7 @@ async fn main() {
 
                                             _stream.write_all(response.as_bytes()).unwrap();
                                         }
-                                        "rpush" => {
+                                        "rpush" | "lpush" => {
                                             let mut args_iter = parsed_command.args.iter();
                                             let key = args_iter.next().unwrap();
 
@@ -246,7 +246,11 @@ async fn main() {
                                                     &mut db_item.value
                                                 {
                                                     while let Some(value) = args_iter.next() {
-                                                        list.push(value.clone());
+                                                        if parsed_command.command == "rpush" {
+                                                            list.push(value.clone());
+                                                        } else {
+                                                            list.insert(0, value.clone());
+                                                        }
                                                     }
 
                                                     list_len = list.len();
