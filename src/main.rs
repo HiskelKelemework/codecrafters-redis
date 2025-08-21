@@ -366,7 +366,17 @@ async fn main() {
                                             _stream.write_all(response.as_bytes()).unwrap();
                                         }
                                         "lpop" => {
-                                            let key = parsed_command.args.first().unwrap();
+                                            let mut args_iter = parsed_command.args.iter();
+                                            let key = args_iter.next().unwrap();
+                                            let count = match args_iter.next() {
+                                                None => 1,
+                                                Some(arg) => match arg.parse::<usize>() {
+                                                    Ok(count) => count,
+                                                    Err(_) => 1,
+                                                },
+                                            };
+
+                                            let mut removed_values = Vec::new();
 
                                             let response = {
                                                 let mut db = db_clone.lock().await;
@@ -375,12 +385,37 @@ async fn main() {
                                                     None => format!("$-1\r\n"),
                                                     Some(db_item) => match &mut db_item.value {
                                                         StoredValue::StringList(list) => {
-                                                            let removed_value = list.remove(0);
-                                                            format!(
-                                                                "${}\r\n{}\r\n",
-                                                                removed_value.len(),
-                                                                removed_value
-                                                            )
+                                                            for _ in 0..count {
+                                                                let removed_value = list.remove(0);
+                                                                removed_values.push(removed_value);
+                                                            }
+
+                                                            if removed_values.is_empty() {
+                                                                format!("$-1\r\n")
+                                                            } else if removed_values.len() == 1 {
+                                                                format!(
+                                                                    "${}\r\n{}\r\n",
+                                                                    removed_values[0].len(),
+                                                                    removed_values[0]
+                                                                )
+                                                            } else {
+                                                                let concatenated = removed_values
+                                                                    .iter()
+                                                                    .map(|value| {
+                                                                        format!(
+                                                                            "${}\r\n{}\r\n",
+                                                                            value.len(),
+                                                                            value
+                                                                        )
+                                                                    })
+                                                                    .collect::<Vec<String>>()
+                                                                    .join("");
+                                                                format!(
+                                                                    "*{}\r\n{}",
+                                                                    removed_values.len(),
+                                                                    concatenated
+                                                                )
+                                                            }
                                                         }
                                                         _ => format!("$-1\r\n"),
                                                     },
