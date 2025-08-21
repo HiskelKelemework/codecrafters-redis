@@ -223,7 +223,6 @@ async fn main() {
                                         "rpush" => {
                                             let mut args_iter = parsed_command.args.iter();
                                             let key = args_iter.next().unwrap();
-                                            let value = args_iter.next().unwrap();
 
                                             let response = {
                                                 let mut db = db_clone.lock().await;
@@ -241,10 +240,14 @@ async fn main() {
 
                                                 let db_item = db.get_mut(key).unwrap();
                                                 let mut list_len = 0;
+
                                                 if let StoredValue::StringList(list) =
                                                     &mut db_item.value
                                                 {
-                                                    list.push(value.clone());
+                                                    while let Some(value) = args_iter.next() {
+                                                        list.push(value.clone());
+                                                    }
+
                                                     list_len = list.len();
                                                 }
 
