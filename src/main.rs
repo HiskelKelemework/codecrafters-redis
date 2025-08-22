@@ -6,7 +6,6 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::usize;
-
 use tokio::sync::Mutex;
 use tokio::time::sleep;
 
@@ -14,6 +13,22 @@ use tokio::time::sleep;
 struct ParsedCommand {
     command: String,
     args: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+enum StoredValue {
+    String(String),
+    StringList(Vec<String>),
+    Stream {
+        entry_key: String,
+        values: Vec<(String, String)>,
+    },
+}
+
+#[derive(Debug)]
+struct DatabaseItem {
+    value: StoredValue,
+    expires_at: Option<u128>,
 }
 
 fn parse_command(buffer: &[u8]) -> Option<ParsedCommand> {
@@ -96,18 +111,6 @@ fn parse_command(buffer: &[u8]) -> Option<ParsedCommand> {
     Some(ParsedCommand { command, args })
 }
 
-#[derive(Debug, Clone)]
-enum StoredValue {
-    String(String),
-    StringList(Vec<String>),
-}
-
-#[derive(Debug)]
-struct DatabaseItem {
-    value: StoredValue,
-    expires_at: Option<u128>,
-}
-
 fn handle_ping(stream: &mut TcpStream) {
     stream.write_all(b"+PONG\r\n").unwrap();
 }
@@ -177,9 +180,8 @@ async fn handle_get(
                         StoredValue::String(value) => {
                             format!("${}\r\n{}\r\n", value.len(), value)
                         }
-                        StoredValue::StringList(_) => {
-                            todo!()
-                        }
+                        _ => "-WRONGTYPE Operation against a key holding the wrong kind of value"
+                            .to_string(),
                     }
                 }
             }
@@ -468,7 +470,55 @@ async fn handle_type(
         Some(item) => match item.value {
             StoredValue::String(_) => "+string\r\n",
             StoredValue::StringList(_) => "+list\r\n",
+            StoredValue::Stream {
+                entry_key: _,
+                values: _,
+            } => "+stream\r\n",
         },
+    };
+
+    stream.write_all(response.as_bytes()).unwrap();
+}
+
+async fn handle_xadd(
+    stream: &mut TcpStream,
+    command: &ParsedCommand,
+    db: &mut Arc<Mutex<HashMap<String, DatabaseItem>>>,
+) {
+    let mut args_iter = command.args.iter().peekable();
+    let stream_key = args_iter.next().unwrap();
+
+    let entry_key = args_iter.next().unwrap();
+
+    let mut entries = Vec::new();
+    while let Some(_) = args_iter.peek() {
+        entries.push((args_iter.next().unwrap(), args_iter.next().unwrap()));
+    }
+
+    let mut db = db.lock().await;
+    if !db.contains_key(stream_key) {
+        db.insert(
+            stream_key.clone(),
+            DatabaseItem {
+                value: StoredValue::Stream {
+                    entry_key: entry_key.clone(),
+                    values: Vec::new(),
+                },
+                expires_at: None,
+            },
+        );
+    }
+
+    let db_item = db.get_mut(stream_key).unwrap();
+    let response = match &mut db_item.value {
+        StoredValue::Stream { entry_key, values } => {
+            for (key, value) in entries {
+                values.push((key.clone(), value.clone()));
+            }
+
+            format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
+        }
+        _ => "+WRONGTYPE expected a stream, found another type".to_string(),
     };
 
     stream.write_all(response.as_bytes()).unwrap();
@@ -557,6 +607,14 @@ async fn main() {
                                         }
                                         "type" => {
                                             handle_type(
+                                                &mut _stream,
+                                                &parsed_command,
+                                                &mut db_clone,
+                                            )
+                                            .await
+                                        }
+                                        "xadd" => {
+                                            handle_xadd(
                                                 &mut _stream,
                                                 &parsed_command,
                                                 &mut db_clone,
