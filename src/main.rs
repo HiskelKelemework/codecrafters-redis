@@ -525,7 +525,9 @@ async fn handle_xadd(
                     None => (0 as i128, 0 as i128),
                 };
 
-                if new_entry_millis < 0 || new_entry_sequence < 0 {
+                if (new_entry_millis < 0 || new_entry_sequence < 0)
+                    || (new_entry_millis == 0 && new_entry_sequence == 0)
+                {
                     format!("-ERR The ID specified in XADD must be greater than 0-0\r\n")
                 } else if new_entry_millis < last_entry_millis
                     || (new_entry_millis == last_entry_millis
