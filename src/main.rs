@@ -454,6 +454,26 @@ async fn handle_blpop(
     stream.write_all(response.as_bytes()).unwrap();
 }
 
+async fn handle_type(
+    stream: &mut TcpStream,
+    command: &ParsedCommand,
+    db: &mut Arc<Mutex<HashMap<String, DatabaseItem>>>,
+) {
+    let key = command.args.first().unwrap();
+    let db = db.lock().await;
+    let item = db.get(key);
+
+    let response = match item {
+        None => "+none\r\n",
+        Some(item) => match item.value {
+            StoredValue::String(_) => "+string\r\n",
+            StoredValue::StringList(_) => "+list\r\n",
+        },
+    };
+
+    stream.write_all(response.as_bytes()).unwrap();
+}
+
 #[tokio::main]
 async fn main() {
     let listener = TcpListener::bind("127.0.0.1:6379").unwrap();
@@ -529,6 +549,14 @@ async fn main() {
                                         }
                                         "blpop" => {
                                             handle_blpop(
+                                                &mut _stream,
+                                                &parsed_command,
+                                                &mut db_clone,
+                                            )
+                                            .await
+                                        }
+                                        "type" => {
+                                            handle_type(
                                                 &mut _stream,
                                                 &parsed_command,
                                                 &mut db_clone,
