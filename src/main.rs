@@ -539,9 +539,9 @@ fn parse_stream_entry_key(
     key: &str,
     stream_entries: &Vec<&StreamEntry>,
 ) -> Result<(i128, i128), String> {
-    // if key == "*" {
-    //     return generate_full_entry_key(stream_entries);
-    // }
+    if key == "*" {
+        return Ok(generate_full_entry_key(stream_entries));
+    }
 
     let parts: Vec<&str> = key.split("-").collect();
     if parts.len() != 2 {
@@ -610,6 +610,24 @@ fn generate_partial_entry_key(
     }
 
     return (entry_millis, 0);
+}
+
+fn generate_full_entry_key(stream_entries: &Vec<&StreamEntry>) -> (i128, i128) {
+    let time_millis_now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i128;
+
+    let matching_entry = stream_entries
+        .iter()
+        .find(|elem| elem.entry_millis == time_millis_now);
+
+    let sequence_number = match matching_entry {
+        Some(entry) => entry.entry_sequence + 1,
+        _ => 0,
+    };
+
+    return (time_millis_now, sequence_number);
 }
 
 #[tokio::main]
