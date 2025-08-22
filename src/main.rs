@@ -421,12 +421,12 @@ async fn handle_blpop(
 
         println!("blpop loop running:: found item {}", popped_item.is_some());
 
-        if should_break {
-            break None;
-        }
-
         if popped_item.is_some() {
             break popped_item;
+        }
+
+        if should_break {
+            break None;
         }
 
         if timeout_millis == 0 {
