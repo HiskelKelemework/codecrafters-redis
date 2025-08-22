@@ -514,63 +514,99 @@ async fn handle_xadd(
 
     let db_item = db.get_mut(stream_key).unwrap();
     let response = match &mut db_item.value {
-        StoredValue::Stream(stream_entries) => match parse_stream_entry_key(entry_key.as_str()) {
-            Ok((new_entry_millis, new_entry_sequence)) => {
-                let (last_entry_millis, last_entry_sequence) = match stream_entries.last() {
-                    Some(StreamEntry {
-                        entry_millis,
-                        entry_sequence,
-                        values: _,
-                    }) => (entry_millis.clone(), entry_sequence.clone()),
-                    None => (0 as i128, 0 as i128),
-                };
-
-                if (new_entry_millis < 0 || new_entry_sequence < 0)
-                    || (new_entry_millis == 0 && new_entry_sequence == 0)
-                {
-                    format!("-ERR The ID specified in XADD must be greater than 0-0\r\n")
-                } else if new_entry_millis < last_entry_millis
-                    || (new_entry_millis == last_entry_millis
-                        && new_entry_sequence <= last_entry_sequence)
-                {
-                    format!("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n")
-                } else {
+        StoredValue::Stream(stream_entries) => {
+            match parse_stream_entry_key(entry_key.as_str(), &stream_entries.iter().collect()) {
+                Ok((new_entry_millis, new_entry_sequence)) => {
                     stream_entries.push(StreamEntry {
                         entry_millis: new_entry_millis,
                         entry_sequence: new_entry_sequence,
                         values: entries,
                     });
 
+                    let entry_key = format!("{new_entry_millis}{new_entry_sequence}");
                     format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
                 }
+                Err(err) => err,
             }
-            Err(err) => format!("-WRONGTYPE {}\r\n", err),
-        },
+        }
         _ => "-WRONGTYPE expected a stream, found another type\r\n".to_string(),
     };
 
     stream.write_all(response.as_bytes()).unwrap();
 }
 
-fn parse_stream_entry_key(key: &str) -> Result<(i128, i128), String> {
+fn parse_stream_entry_key(
+    key: &str,
+    stream_entries: &Vec<&StreamEntry>,
+) -> Result<(i128, i128), String> {
+    // if key == "*" {
+    //     return generate_full_entry_key(stream_entries);
+    // }
+
     let parts: Vec<&str> = key.split("-").collect();
     if parts.len() != 2 {
         return Err(format!("expected 2 parts but found {}", parts.len()));
     }
 
-    let entry_millis = parts
+    let new_entry_millis = parts
         .first()
         .unwrap()
         .parse::<i128>()
         .map_err(|_| "Could not convert entry key to millis".to_string())?;
 
-    let entry_sequence = parts
+    if *parts.last().unwrap() == "*" {
+        return Ok(generate_partial_entry_key(new_entry_millis, stream_entries));
+    }
+
+    let new_entry_sequence = parts
         .last()
         .unwrap()
         .parse::<i128>()
         .map_err(|_| "Could not convert entry key to sequence".to_string())?;
 
-    Ok((entry_millis, entry_sequence))
+    let (last_entry_millis, last_entry_sequence) = match stream_entries.last() {
+        Some(StreamEntry {
+            entry_millis,
+            entry_sequence,
+            values: _,
+        }) => (entry_millis.clone(), entry_sequence.clone()),
+        None => (0 as i128, 0 as i128),
+    };
+
+    if (new_entry_millis < 0 || new_entry_sequence < 0)
+        || (new_entry_millis == 0 && new_entry_sequence == 0)
+    {
+        return Err(format!(
+            "-ERR The ID specified in XADD must be greater than 0-0\r\n"
+        ));
+    } else if new_entry_millis < last_entry_millis
+        || (new_entry_millis == last_entry_millis && new_entry_sequence <= last_entry_sequence)
+    {
+        return Err(format!(
+            "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n"
+        ));
+    }
+
+    return Ok((new_entry_millis, new_entry_sequence));
+}
+
+fn generate_partial_entry_key(
+    entry_millis: i128,
+    stream_entries: &Vec<&StreamEntry>,
+) -> (i128, i128) {
+    let matching_entry = stream_entries
+        .iter()
+        .find(|elem| elem.entry_millis == entry_millis);
+
+    if matching_entry.is_some() {
+        return (entry_millis, matching_entry.unwrap().entry_sequence + 1);
+    }
+
+    if entry_millis == 0 {
+        return (entry_millis, 1);
+    }
+
+    return (entry_millis, 0);
 }
 
 #[tokio::main]
