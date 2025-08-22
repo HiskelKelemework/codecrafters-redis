@@ -443,7 +443,7 @@ async fn handle_blpop(
     let response = match popped_item {
         None => format!("$-1\r\n"),
         Some(item) => format!(
-            "$2\r\n${}\r\n{}\r\n${}\r\n{}\r\n",
+            "*2\r\n${}\r\n{}\r\n${}\r\n{}\r\n",
             key.len(),
             key,
             item.len(),
