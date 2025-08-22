@@ -16,13 +16,17 @@ struct ParsedCommand {
 }
 
 #[derive(Debug, Clone)]
+struct StreamEntry {
+    entry_millis: i128,
+    entry_sequence: i128,
+    values: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
 enum StoredValue {
     String(String),
     StringList(Vec<String>),
-    Stream {
-        entry_key: String,
-        values: Vec<(String, String)>,
-    },
+    Stream(Vec<StreamEntry>),
 }
 
 #[derive(Debug)]
@@ -470,10 +474,7 @@ async fn handle_type(
         Some(item) => match item.value {
             StoredValue::String(_) => "+string\r\n",
             StoredValue::StringList(_) => "+list\r\n",
-            StoredValue::Stream {
-                entry_key: _,
-                values: _,
-            } => "+stream\r\n",
+            StoredValue::Stream(_) => "+stream\r\n",
         },
     };
 
@@ -492,7 +493,10 @@ async fn handle_xadd(
 
     let mut entries = Vec::new();
     while let Some(_) = args_iter.peek() {
-        entries.push((args_iter.next().unwrap(), args_iter.next().unwrap()));
+        entries.push((
+            args_iter.next().unwrap().clone(),
+            args_iter.next().unwrap().clone(),
+        ));
     }
 
     let mut db = db.lock().await;
@@ -500,10 +504,7 @@ async fn handle_xadd(
         db.insert(
             stream_key.clone(),
             DatabaseItem {
-                value: StoredValue::Stream {
-                    entry_key: entry_key.clone(),
-                    values: Vec::new(),
-                },
+                value: StoredValue::Stream(Vec::new()),
                 expires_at: None,
             },
         );
@@ -511,17 +512,61 @@ async fn handle_xadd(
 
     let db_item = db.get_mut(stream_key).unwrap();
     let response = match &mut db_item.value {
-        StoredValue::Stream { entry_key, values } => {
-            for (key, value) in entries {
-                values.push((key.clone(), value.clone()));
-            }
+        StoredValue::Stream(stream_entries) => match parse_stream_entry_key(entry_key.as_str()) {
+            Ok((new_entry_millis, new_entry_sequence)) => {
+                let (last_entry_millis, last_entry_sequence) = match stream_entries.last() {
+                    Some(StreamEntry {
+                        entry_millis,
+                        entry_sequence,
+                        values: _,
+                    }) => (entry_millis.clone(), entry_sequence.clone()),
+                    None => (0 as i128, 0 as i128),
+                };
 
-            format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
-        }
-        _ => "+WRONGTYPE expected a stream, found another type".to_string(),
+                if new_entry_millis < 0 || new_entry_sequence < 0 {
+                    format!("-ERR The ID specified in XADD must be greater than 0-0")
+                } else if new_entry_millis < last_entry_millis
+                    || (new_entry_millis == last_entry_millis
+                        && new_entry_sequence <= last_entry_sequence)
+                {
+                    format!("-ERR The ID specified in XADD is equal or smaller than the target stream top item")
+                } else {
+                    stream_entries.push(StreamEntry {
+                        entry_millis: new_entry_millis,
+                        entry_sequence: new_entry_sequence,
+                        values: entries,
+                    });
+
+                    format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
+                }
+            }
+            Err(err) => format!("-WRONGTYPE {}", err),
+        },
+        _ => "-WRONGTYPE expected a stream, found another type".to_string(),
     };
 
     stream.write_all(response.as_bytes()).unwrap();
+}
+
+fn parse_stream_entry_key(key: &str) -> Result<(i128, i128), String> {
+    let parts: Vec<&str> = key.split("-").collect();
+    if parts.len() != 2 {
+        return Err(format!("expected 2 parts but found {}", parts.len()));
+    }
+
+    let entry_millis = parts
+        .first()
+        .unwrap()
+        .parse::<i128>()
+        .map_err(|_| "Could not convert entry key to millis".to_string())?;
+
+    let entry_sequence = parts
+        .last()
+        .unwrap()
+        .parse::<i128>()
+        .map_err(|_| "Could not convert entry key to sequence".to_string())?;
+
+    Ok((entry_millis, entry_sequence))
 }
 
 #[tokio::main]
