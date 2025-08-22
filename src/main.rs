@@ -430,7 +430,7 @@ async fn handle_blpop(
         }
 
         if timeout_millis == 0 {
-            sleep(Duration::from_millis(0)).await;
+            sleep(Duration::from_millis(50)).await;
             println!("in forever waiting mode");
             continue;
         }
