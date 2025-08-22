@@ -523,7 +523,7 @@ async fn handle_xadd(
                         values: entries,
                     });
 
-                    let entry_key = format!("{new_entry_millis}{new_entry_sequence}");
+                    let entry_key = format!("{new_entry_millis}-{new_entry_sequence}");
                     format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
                 }
                 Err(err) => err,
@@ -545,14 +545,17 @@ fn parse_stream_entry_key(
 
     let parts: Vec<&str> = key.split("-").collect();
     if parts.len() != 2 {
-        return Err(format!("expected 2 parts but found {}", parts.len()));
+        return Err(format!(
+            "-ERR expected 2 parts but found {}\r\n",
+            parts.len()
+        ));
     }
 
     let new_entry_millis = parts
         .first()
         .unwrap()
         .parse::<i128>()
-        .map_err(|_| "Could not convert entry key to millis".to_string())?;
+        .map_err(|_| "-ERR Could not convert entry key to millis\r\n".to_string())?;
 
     if *parts.last().unwrap() == "*" {
         return Ok(generate_partial_entry_key(new_entry_millis, stream_entries));
@@ -562,7 +565,7 @@ fn parse_stream_entry_key(
         .last()
         .unwrap()
         .parse::<i128>()
-        .map_err(|_| "Could not convert entry key to sequence".to_string())?;
+        .map_err(|_| "-ERR Could not convert entry key to sequence\r\n".to_string())?;
 
     let (last_entry_millis, last_entry_sequence) = match stream_entries.last() {
         Some(StreamEntry {
