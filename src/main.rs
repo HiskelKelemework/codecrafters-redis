@@ -184,8 +184,10 @@ async fn handle_get(
                         StoredValue::String(value) => {
                             format!("${}\r\n{}\r\n", value.len(), value)
                         }
-                        _ => "-WRONGTYPE Operation against a key holding the wrong kind of value"
-                            .to_string(),
+                        _ => {
+                            "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+                                .to_string()
+                        }
                     }
                 }
             }
@@ -524,12 +526,12 @@ async fn handle_xadd(
                 };
 
                 if new_entry_millis < 0 || new_entry_sequence < 0 {
-                    format!("-ERR The ID specified in XADD must be greater than 0-0")
+                    format!("-ERR The ID specified in XADD must be greater than 0-0\r\n")
                 } else if new_entry_millis < last_entry_millis
                     || (new_entry_millis == last_entry_millis
                         && new_entry_sequence <= last_entry_sequence)
                 {
-                    format!("-ERR The ID specified in XADD is equal or smaller than the target stream top item")
+                    format!("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n")
                 } else {
                     stream_entries.push(StreamEntry {
                         entry_millis: new_entry_millis,
@@ -540,9 +542,9 @@ async fn handle_xadd(
                     format!("${}\r\n{}\r\n", entry_key.len(), entry_key)
                 }
             }
-            Err(err) => format!("-WRONGTYPE {}", err),
+            Err(err) => format!("-WRONGTYPE {}\r\n", err),
         },
-        _ => "-WRONGTYPE expected a stream, found another type".to_string(),
+        _ => "-WRONGTYPE expected a stream, found another type\r\n".to_string(),
     };
 
     stream.write_all(response.as_bytes()).unwrap();
