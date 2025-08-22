@@ -388,11 +388,13 @@ async fn handle_blpop(
 ) {
     let mut args_iter = command.args.iter();
     let key = args_iter.next().unwrap();
-    let timeout = match args_iter.next() {
-        None => None,
+
+    let timeout_millis = match args_iter.next() {
+        None => 0,
         Some(arg) => match arg.parse::<f64>() {
-            Ok(timeout) => Some(timeout),
-            Err(_) => None,
+            Ok(timeout_seconds) if timeout_seconds < 0.0 => 0 as u64,
+            Ok(timeout_seconds) => (timeout_seconds * 1000.0) as u64,
+            Err(_) => 0 as u64,
         },
     };
 
@@ -417,6 +419,8 @@ async fn handle_blpop(
             }
         };
 
+        println!("blpop loop running:: found item {}", popped_item.is_some());
+
         if should_break {
             break None;
         }
@@ -425,12 +429,14 @@ async fn handle_blpop(
             break popped_item;
         }
 
-        if timeout.is_none() || timeout.unwrap() == 0.0 {
+        if timeout_millis == 0 {
             sleep(Duration::from_millis(0)).await;
+            println!("in forever waiting mode");
             continue;
         }
 
-        sleep(Duration::from_millis((timeout.unwrap() * 1000.0) as u64)).await;
+        sleep(Duration::from_millis(timeout_millis)).await;
+        println!("custom timeout reached, breaking out on the next run");
         should_break = true;
     };
 
